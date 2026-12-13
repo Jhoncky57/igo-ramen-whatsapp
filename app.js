@@ -10,9 +10,9 @@ const ANTHROPIC_API_KEY = process.env.ANTHROPIC_API_KEY;
 const WHATSAPP_TOKEN = process.env.WHATSAPP_TOKEN;
 const PHONE_NUMBER_ID = process.env.PHONE_NUMBER_ID;
 
-// ==============================
-// VERIFICACION DEL WEBHOOK
-// ==============================
+// ==========================================
+// VERIFICAR WEBHOOK DE META
+// ==========================================
 
 app.get("/", (req, res) => {
 const mode = req.query["hub.mode"];
@@ -27,20 +27,22 @@ return res.status(200).send(challenge);
 return res.sendStatus(403);
 });
 
-// ==============================
-// CONSULTAR CLAUDE
-// ==============================
+// ==========================================
+// PREGUNTAR A CLAUDE
+// ==========================================
 
 async function preguntarClaude(mensaje) {
 const response = await fetch(
 "https://api.anthropic.com/v1/messages",
 {
 method: "POST",
+
 headers: {
 "content-type": "application/json",
 "x-api-key": ANTHROPIC_API_KEY,
 "anthropic-version": "2026-10-21"
 },
+
 body: JSON.stringify({
 model: "claude-haiku-5-5",
 max_tokens: 300,
@@ -48,18 +50,23 @@ max_tokens: 300,
 system: `
 Eres el asistente virtual de Igo Ramen, un restaurante.
 
-Tu función es atender clientes por WhatsApp.
+Tu función es atender clientes que escriben por WhatsApp.
 
-Responde siempre en español, de forma amable, breve y natural.
+Responde siempre en español.
+
+Tus respuestas deben ser amables, claras, breves y naturales.
 
 No inventes precios, horarios, productos, promociones,
-direcciones ni otra información del restaurante que no
-se te haya proporcionado.
+direcciones, disponibilidad ni ninguna otra información
+del restaurante que no se te haya proporcionado.
 
-Si no sabes la respuesta, explica al cliente que necesitas
-que una persona de Igo Ramen confirme esa información.
+Si el cliente pregunta algo cuya respuesta no conoces,
+explica amablemente que necesitas que una persona de
+Igo Ramen confirme esa información.
 
 No digas que eres Claude.
+No digas que eres una inteligencia artificial salvo que
+el cliente lo pregunte directamente.
 `,
 
 messages: [
@@ -75,7 +82,11 @@ content: mensaje
 const data = await response.json();
 
 if (!response.ok) {
-console.error("Error de Claude:", JSON.stringify(data));
+console.error(
+"Error de Claude:",
+JSON.stringify(data)
+);
+
 throw new Error("Claude API error");
 }
 
@@ -83,21 +94,30 @@ const bloqueTexto = data.content?.find(
 (bloque) => bloque.type === "text"
 );
 
-return bloqueTexto?.text || "En este momento no pude generar una respuesta.";
+if (!bloqueTexto?.text) {
+throw new Error(
+"Claude no devolvio un bloque de texto"
+);
 }
 
-// ==============================
-// ENVIAR MENSAJE POR WHATSAPP
-// ==============================
+return bloqueTexto.text;
+}
+
+// ==========================================
+// ENVIAR RESPUESTA POR WHATSAPP
+// ==========================================
 
 async function enviarWhatsApp(destinatario, texto) {
+const url =
+https://graph.facebook.com/v27.0/${PHONE_NUMBER_ID}/messages`;
+
 const response = await fetch(
-https://graph.facebook.com/v27.0/${PHONE_NUMBER_ID}/messages`,
+url,
 {
 method: "POST",
 
 headers: {
-Authorization: Bearer${WHATSAPP_TOKEN}`,
+"Authorization": Bearer${WHATSAPP_TOKEN}`,
 "Content-Type": "application/json"
 },
 
@@ -117,85 +137,114 @@ body: texto
 const data = await response.json();
 
 if (!response.ok) {
-console.error("Error enviando WhatsApp:", JSON.stringify(data));
+console.error(
+"Error enviando WhatsApp:",
+JSON.stringify(data)
+);
+
 throw new Error("WhatsApp API error");
 }
 
-console.log("Respuesta enviada correctamente");
+console.log(
+"Respuesta enviada correctamente por WhatsApp"
+);
 }
 
-// ==============================
+// ==========================================
 // RECIBIR WEBHOOK
-// ==============================
+// ==========================================
 
 app.post("/", (req, res) => {
-
-// Respondemos inmediatamente a Meta
+// Meta necesita recibir la confirmacion rapidamente.
 res.sendStatus(200);
 
-console.log("===== WEBHOOK RECIBIDO =====");
-console.log(JSON.stringify(req.body, null, 2));
+console.log(
+"===== WEBHOOK RECIBIDO ====="
+);
 
-procesarWebhook(req.body).catch((error) => {
-console.error("Error procesando webhook:", error);
+console.log(
+JSON.stringify(req.body, null, 2)
+);
+
+procesarWebhook(req.body).catch(
+(error) => {
+console.error(
+"Error procesando webhook:",
+error
+);
+}
+);
 });
-});
+
+// ==========================================
+// PROCESAR MENSAJES
+// ==========================================
 
 async function procesarWebhook(body) {
-
 const value =
 body.entry?.[0]?.changes?.[0]?.value;
 
 const mensaje =
 value?.messages?.[0];
 
-// Ignorar estados de entregado, leído, etc.
+// Ignora eventos que no contienen
+// un mensaje recibido.
 if (!mensaje) {
 return;
 }
 
-// Por ahora solo responder mensajes de texto
+// Por ahora solamente procesamos texto.
 if (mensaje.type !== "text") {
 return;
 }
 
-const remitente = mensaje.from;
-const texto = mensaje.text?.body;
+const remitente =
+mensaje.from;
+
+const texto =
+mensaje.text?.body;
 
 if (!remitente || !texto) {
 return;
 }
 
-console.log("Cliente:", remitente);
-console.log("Mensaje:", texto);
+console.log(
+"Cliente:",
+remitente
+);
+
+console.log(
+"Mensaje:",
+texto
+);
 
 try {
-
 const respuestaClaude =
 await preguntarClaude(texto);
 
-console.log("Claude:", respuestaClaude);
+console.log(
+"Claude:",
+respuestaClaude
+);
 
 await enviarWhatsApp(
 remitente,
 respuestaClaude
 );
-
 } catch (error) {
-
 console.error(
-"Error generando/enviando respuesta:",
+"Error generando o enviando respuesta:",
 error
 );
 }
 }
 
-// ==============================
+// ==========================================
 // INICIAR SERVIDOR
-// ==============================
+// ==========================================
 
 app.listen(port, () => {
 console.log(
-Servidor Igo Ramen ejecutándose en puerto ${port}
+Servidor Igo Ramen ejecutandose en puerto ${port}
 );
 });

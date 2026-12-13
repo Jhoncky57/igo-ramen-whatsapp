@@ -47,27 +47,18 @@ body: JSON.stringify({
 model: "claude-haiku-5-5",
 max_tokens: 300,
 
-system: `
-Eres el asistente virtual de Igo Ramen, un restaurante.
-
-Tu función es atender clientes que escriben por WhatsApp.
-
-Responde siempre en español.
-
-Tus respuestas deben ser amables, claras, breves y naturales.
-
-No inventes precios, horarios, productos, promociones,
-direcciones, disponibilidad ni ninguna otra información
-del restaurante que no se te haya proporcionado.
-
-Si el cliente pregunta algo cuya respuesta no conoces,
-explica amablemente que necesitas que una persona de
-Igo Ramen confirme esa información.
-
-No digas que eres Claude.
-No digas que eres una inteligencia artificial salvo que
-el cliente lo pregunte directamente.
-`,
+system:
+"Eres el asistente virtual de Igo Ramen, un restaurante. " +
+"Tu funcion es atender clientes que escriben por WhatsApp. " +
+"Responde siempre en espanol. " +
+"Tus respuestas deben ser amables, claras, breves y naturales. " +
+"No inventes precios, horarios, productos, promociones, " +
+"direcciones, disponibilidad ni ninguna otra informacion " +
+"del restaurante que no se te haya proporcionado. " +
+"Si el cliente pregunta algo cuya respuesta no conoces, " +
+"explica amablemente que necesitas que una persona de " +
+"Igo Ramen confirme esa informacion. " +
+"No digas que eres Claude.",
 
 messages: [
 {
@@ -90,13 +81,14 @@ JSON.stringify(data)
 throw new Error("Claude API error");
 }
 
-const bloqueTexto = data.content?.find(
+const bloqueTexto = data.content &&
+data.content.find(
 (bloque) => bloque.type === "text"
 );
 
-if (!bloqueTexto?.text) {
+if (!bloqueTexto || !bloqueTexto.text) {
 throw new Error(
-"Claude no devolvio un bloque de texto"
+"Claude no devolvio texto"
 );
 }
 
@@ -108,8 +100,11 @@ return bloqueTexto.text;
 // ==========================================
 
 async function enviarWhatsApp(destinatario, texto) {
+
 const url =
-https://graph.facebook.com/v27.0/${PHONE_NUMBER_ID}/messages`;
+"https://graph.facebook.com/v27.0/" +
+PHONE_NUMBER_ID +
+"/messages";
 
 const response = await fetch(
 url,
@@ -117,8 +112,11 @@ url,
 method: "POST",
 
 headers: {
-"Authorization": Bearer${WHATSAPP_TOKEN}`,
-"Content-Type": "application/json"
+"Authorization":
+"Bearer " + WHATSAPP_TOKEN,
+
+"Content-Type":
+"application/json"
 },
 
 body: JSON.stringify({
@@ -142,7 +140,9 @@ console.error(
 JSON.stringify(data)
 );
 
-throw new Error("WhatsApp API error");
+throw new Error(
+"WhatsApp API error"
+);
 }
 
 console.log(
@@ -155,7 +155,7 @@ console.log(
 // ==========================================
 
 app.post("/", (req, res) => {
-// Meta necesita recibir la confirmacion rapidamente.
+
 res.sendStatus(200);
 
 console.log(
@@ -177,23 +177,33 @@ error
 });
 
 // ==========================================
-// PROCESAR MENSAJES
+// PROCESAR MENSAJE
 // ==========================================
 
 async function procesarWebhook(body) {
+
+const entry =
+body.entry && body.entry[0];
+
+const change =
+entry &&
+entry.changes &&
+entry.changes[0];
+
 const value =
-body.entry?.[0]?.changes?.[0]?.value;
+change && change.value;
 
 const mensaje =
-value?.messages?.[0];
+value &&
+value.messages &&
+value.messages[0];
 
-// Ignora eventos que no contienen
-// un mensaje recibido.
+// Ignorar estados de mensajes.
 if (!mensaje) {
 return;
 }
 
-// Por ahora solamente procesamos texto.
+// Por ahora solamente texto.
 if (mensaje.type !== "text") {
 return;
 }
@@ -202,7 +212,8 @@ const remitente =
 mensaje.from;
 
 const texto =
-mensaje.text?.body;
+mensaje.text &&
+mensaje.text.body;
 
 if (!remitente || !texto) {
 return;
@@ -219,6 +230,7 @@ texto
 );
 
 try {
+
 const respuestaClaude =
 await preguntarClaude(texto);
 
@@ -231,7 +243,9 @@ await enviarWhatsApp(
 remitente,
 respuestaClaude
 );
+
 } catch (error) {
+
 console.error(
 "Error generando o enviando respuesta:",
 error
@@ -244,7 +258,10 @@ error
 // ==========================================
 
 app.listen(port, () => {
+
 console.log(
-Servidor Igo Ramen ejecutandose en puerto ${port}
+"Servidor Igo Ramen ejecutandose en puerto " +
+port
 );
+
 });
